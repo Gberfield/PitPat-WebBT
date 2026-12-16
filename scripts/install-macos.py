@@ -89,13 +89,23 @@ def require_no_standalone(home):
                          'rollback manifest before installing. See docs/macos-operations.md.')
 
 
+def relative_paths_by_identity(path):
+    # macOS firmlinks expose the same directory under different absolute names.
+    # Keep the suffix below each existing ancestor, including missing components.
+    path=path.resolve()
+    for ancestor in (path,*path.parents):
+        try:info=ancestor.stat()
+        except (FileNotFoundError,NotADirectoryError):continue
+        yield (info.st_dev,info.st_ino),Path(str(path.relative_to(ancestor)).casefold())
+
+
 def check_manifest_path(home,manifest):
-    # Match aliases such as /tmp and case variants on default macOS volumes.
-    location=Path(str(manifest.resolve()).casefold())
+    locations=dict(relative_paths_by_identity(manifest))
     for relative in (MENUBAR_APP,LEGACY_SAFETY_APP,*STATIC):
-        target=Path(str((home/relative).resolve()).casefold())
-        if location.is_relative_to(target) or target.is_relative_to(location):
-            raise ValueError('Manifest path overlaps an installation target: '+str(manifest))
+        for identity,target in relative_paths_by_identity(home/relative):
+            location=locations.get(identity)
+            if location is not None and (location.is_relative_to(target) or target.is_relative_to(location)):
+                raise ValueError('Manifest path overlaps an installation target: '+str(manifest))
 
 
 def plan(home,repo,menubar=None,launcher=None):
@@ -246,8 +256,13 @@ def apply(plan,home,manifest,signer=None):
         if verify_signature:
             subprocess.run(['codesign','--verify','--deep','--strict',str(home/MENUBAR_APP)],
                            check=True,capture_output=True,timeout=60)
+            # codesign does not inspect the standalone app or LaunchAgents.
+            check_destination(plan,home,'after')
     except (ValueError,OSError,subprocess.SubprocessError) as exc:
-        raise ValueError(f'Installation verification failed: {exc}. Do not launch PitPat. '
+        detail=getattr(exc,'stderr',None)
+        if isinstance(detail,bytes):detail=detail.decode(errors='replace')
+        diagnostic=f'\n{detail.strip()}' if detail and detail.strip() else ''
+        raise ValueError(f'Installation verification failed: {exc}{diagnostic}\nDo not launch PitPat. '
                          f'Keep the rollback manifest at {manifest}.') from exc
 
 

@@ -14,11 +14,14 @@ Mach-O launcher restored execute permission and both signatures verified.
 Rollback restored the earlier mode. The live Mac still uses the original
 installation.
 
-The next local change rejects manifests inside the app and checks the final
+PR #67 rejects manifests inside the app and checks the final
 installed files and signatures. If legacy rollback restores a standalone
 helper, installation stops until the earlier installation is resolved.
 Disposable-home tests verified both failure cases and a two-install migration.
-CI on 90e63ac predates these additional checks.
+The follow-up checks for manifest overlap through macOS Data volume aliases,
+rechecks the destination after signature verification and includes verifier
+diagnostics on failure. Disposable-home tests reproduced the review cases
+with real Mac binaries. CI on 35f7b5d predates this follow-up.
 
 December 16, 2026 (local Mac installation). PitPat.app now contains the
 separately signed PitPat Safety.app under Contents/Helpers. The installer

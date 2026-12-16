@@ -66,10 +66,15 @@ the installation or its manifest. If signing fails, the previous installation
 stays in place. If another installation creates the manifest first, the
 installer leaves it intact and stops. Check which installation owns that
 manifest before proceeding. Keep the manifest outside both apps and away
-from the command and LaunchAgent paths. After writing the files, the installer
-checks the installed contents and permissions and runs strict, recursive
-signature verification. If verification fails, leave the agents unloaded,
-keep the manifest, and inspect the reported change before rolling back.
+from the command and LaunchAgent paths. The installer checks for overlap
+through macOS volume aliases even when destination folders do not yet exist.
+
+After writing the files, the installer checks the destination before and
+after strict, recursive signature verification. This catches changes during
+verification, including a restored standalone helper or altered LaunchAgent
+permissions. The checks do not lock out concurrent writers. If verification
+fails, leave the agents unloaded, keep the manifest, and inspect the reported
+change and any `codesign` diagnostic before rolling back.
 Rollback preserves files added outside the plan and refuses changes to
 managed files. A successful check covers the files at verification time.
 

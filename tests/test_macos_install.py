@@ -265,6 +265,43 @@ class MacInstallTests(unittest.TestCase):
                     installer.apply(self.plan(),self.home,self.home/relative,SIGNER)
                 self.assertEqual(snapshot(self.home),self.before)
 
+    def test_volume_alias_cannot_overlap_install_targets(self):
+        alias=Path('/System/Volumes/Data')/self.home.relative_to('/')
+        if not alias.exists() or not alias.samefile(self.home):
+            self.skipTest('requires the macOS Data volume alias')
+        for relative in (installer.STATIC[1], 'Applications/PitPat.app/Contents/manifest.json',
+                         'Library/LaunchAgents'):
+            with self.subTest(relative=relative):
+                with self.assertRaisesRegex(ValueError,'Manifest path'):
+                    installer.apply(self.plan(),self.home,alias/relative,SIGNER)
+                self.assertEqual(snapshot(self.home),self.before)
+        installer.check_manifest_path(self.home,alias/'Library/LaunchAgents/backup.json')
+
+    def apply_with_verification_change(self,change):
+        run=subprocess.run
+        def change_during_verify(args,**kwargs):
+            if '--verify' in args:change()
+            if SIGNER is None:return run(args,**kwargs)
+            return subprocess.CompletedProcess(args,0)
+        with patch.object(installer.subprocess,'run',change_during_verify), \
+                patch.object(installer.shutil,'which',return_value='codesign'):
+            self.apply()
+
+    def test_standalone_restored_during_verification_blocks_success(self):
+        legacy=self.home/installer.LEGACY_SAFETY_APP
+        with self.assertRaisesRegex(ValueError,'verification failed: Found standalone'):
+            self.apply_with_verification_change(
+                lambda:shutil.copytree(self.home/installer.SAFETY_APP,legacy))
+        self.rollback()
+        self.assertTrue((legacy/'Contents/Info.plist').exists())
+
+    def test_permission_change_during_verification_blocks_success(self):
+        agent=self.home/installer.STATIC[1]
+        with self.assertRaisesRegex(ValueError,'verification failed: File drift'):
+            self.apply_with_verification_change(lambda:agent.chmod(0o600))
+        self.assertEqual(agent.stat().st_mode&0o777,0o600)
+        self.assertTrue(self.manifest.exists())
+
     def test_late_metadata_fails_verification_and_survives_rollback(self):
         path=self.home/installer.MENUBAR_APP/installer.METADATA[0]
         original=installer.atomic
@@ -287,11 +324,12 @@ class MacInstallTests(unittest.TestCase):
                 self.assertIn('--strict',args)
                 self.assertIn('--deep',args)
                 self.assertEqual(args[-1],str(self.home/installer.MENUBAR_APP))
-                raise subprocess.CalledProcessError(1,args)
+                raise subprocess.CalledProcessError(1,args,stderr=b'In subcomponent: PitPat Safety.app\n')
             return run(args,**kwargs)
         with patch.object(installer.subprocess,'run',fail_verification):
-            with self.assertRaisesRegex(ValueError,'verification failed'):
+            with self.assertRaisesRegex(ValueError,'In subcomponent: PitPat Safety.app') as error:
                 self.apply()
+        self.assertIn(str(self.manifest),str(error.exception))
         self.rollback()
         self.assertFalse((self.home/'Applications').exists())
 
