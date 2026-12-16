@@ -285,7 +285,8 @@ class MacInstallTests(unittest.TestCase):
             return subprocess.CompletedProcess(args,0)
         with patch.object(installer.subprocess,'run',change_during_verify), \
                 patch.object(installer.shutil,'which',return_value='codesign'):
-            self.apply()
+            # Injecting SIGNER skips verification on hosts without codesign.
+            installer.apply(self.plan(),self.home,self.manifest)
 
     def test_standalone_restored_during_verification_blocks_success(self):
         legacy=self.home/installer.LEGACY_SAFETY_APP
