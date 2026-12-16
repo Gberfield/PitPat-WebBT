@@ -8,8 +8,8 @@ For what was tested and when, read the [acceptance checklist](macos-acceptance.m
 
 | Item | Location | Notes |
 | --- | --- | --- |
-| Safety app | `~/Applications/PitPat Safety.app` | Swift launcher plus `Contents/Resources/pitpat-safety` |
-| Menu bar app | `~/Applications/PitPat.app` | A copy of the built app |
+| Safety helper | `~/Applications/PitPat.app/Contents/Helpers/PitPat Safety.app` | Signed separately and run by launchd |
+| Menu bar app | `~/Applications/PitPat.app` | Contains the safety helper |
 | Services | `~/Library/LaunchAgents/com.gberfield.pitpat.{safety,bridge}.plist` | Start when the menu bar app opens, stop when it quits, never at login |
 | Command | `~/.local/bin/pitpat` | |
 | Install manifest | `~/.local/state/pitpat/install-macos.json` | Needed for rollback |
@@ -53,6 +53,30 @@ on its own.
 
 ## Reinstalling
 
+Keep the old manifest until rollback succeeds. If the entire standalone
+`PitPat Safety.app` is missing from a version 1 installation, rollback restores
+any earlier files backed up for that app. If there was no earlier copy, the
+app stays absent. Rollback prepares the entire missing app in a temporary
+directory first. If writing a backup fails, retry with the same manifest.
+A partial deletion or edited file can still trigger a drift
+error. Stop on that error and preserve the manifest and remaining files.
+
+The installer signs both bundles in a temporary directory before writing
+the installation or its manifest. If signing fails, the previous installation
+stays in place. If another installation creates the manifest first, the
+installer leaves it intact and stops. Check which installation owns that
+manifest before proceeding.
+
+The installer compares file permissions as well as contents. Reinstalling
+can repair a missing execute bit even when the launcher bytes are unchanged.
+If files or permissions change during signing, inspect the change and run
+a fresh plan before trying again.
+
+For a Siri build, preserve the Xcode-built menu bar app and launcher before
+rebuilding. The standard build below does not include those shortcuts.
+To reuse a preserved build, skip the build step and pass `--menubar-app` and
+`--safety-launcher` with their paths to `apply`.
+
 Press **Stop & Disconnect**, quit the menu bar app, then:
 
 ```sh
@@ -85,7 +109,7 @@ Safety logging is best effort: each line is flushed by a background writer; a bl
 | **Stop unconfirmed** | Use the physical stop control first. Then read the popover and the logs. |
 | Connected but **No motion controller**, with "Require healthy stopped connection and recording readiness" and **Continue record** / **New record** greyed out | A walk was still open when the bridge last stopped, so it is held as an interrupted record and the bridge withholds recording readiness. Press **Claim control to resolve record**, choose **Continue record** or **New record**, then **Take control while stopped**. Builds before November 6, 2026 only offered the claim after a safety fault; there, use the dashboard's **Recover Stop control** and its continuity choice, then Stop & Disconnect and Connect again from the tray. |
 | Fault or recovery after `pitpat stop` with nothing connected | Expected: a Stop with no treadmill cannot be confirmed. Run `pitpat services-stop`, then `pitpat controls`. |
-| Bluetooth settings list Python or a terminal | The foreground commands run outside the app, so macOS credits whatever started them. For the installed services it should list **PitPat Safety**. If not, check that `Contents/MacOS/pitpat-safety` is a Mach-O binary with `file`, then reinstall. |
+| Bluetooth settings list Python or a terminal | The foreground commands run outside the app, so macOS credits whatever started them. For the installed services it should list **PitPat Safety**. If not, check that the nested helper’s `Contents/MacOS/pitpat-safety` is a Mach-O binary with `file`, then reinstall. |
 | Bluetooth was refused | Turn **PitPat Safety** on under System Settings → Privacy & Security → Bluetooth. |
 | Rollback says a service is running or loaded | Follow its message. It checks the real launchd labels, even with `--home`. |
 | `Socket path too long` | macOS limits socket paths to 104 bytes. Use a shorter `--runtime-dir`. |
