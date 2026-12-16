@@ -65,7 +65,13 @@ The installer signs both bundles in a temporary directory before writing
 the installation or its manifest. If signing fails, the previous installation
 stays in place. If another installation creates the manifest first, the
 installer leaves it intact and stops. Check which installation owns that
-manifest before proceeding.
+manifest before proceeding. Keep the manifest outside both apps and away
+from the command and LaunchAgent paths. After writing the files, the installer
+checks the installed contents and permissions and runs strict, recursive
+signature verification. If verification fails, leave the agents unloaded,
+keep the manifest, and inspect the reported change before rolling back.
+Rollback preserves files added outside the plan and refuses changes to
+managed files. A successful check covers the files at verification time.
 
 The installer compares file permissions as well as contents. Reinstalling
 can repair a missing execute bit even when the launcher bytes are unchanged.
@@ -84,9 +90,33 @@ pitpat services-stop
 launchctl bootout gui/$(id -u)/com.gberfield.pitpat.bridge
 launchctl bootout gui/$(id -u)/com.gberfield.pitpat.safety
 uv run --frozen python scripts/install-macos.py rollback --manifest ~/.local/state/pitpat/install-macos.json
-mv ~/.local/state/pitpat/install-macos.json ~/.local/state/pitpat/install-macos.rolled-back-$(date +%Y%m%d).json
+```
+
+**Check for a restored standalone helper before continuing.** If rollback
+restored `~/Applications/PitPat Safety.app`, installing the nested helper
+would leave two apps with the same bundle identifier. Planning and applying
+both refuse to proceed. Keep the restored app and all manifests. If you
+intend to undo that earlier install too, run the rollback command above
+with its matching earlier manifest. Repeat from newest to oldest until the
+standalone helper is absent. If you cannot identify the matching manifest
+or rollback reports drift, stop and preserve the files for inspection.
+
+Once the standalone helper is absent, archive the current manifest under
+an unused name. Stop if the move fails or the original is still present.
+
+```sh
+mv -n ~/.local/state/pitpat/install-macos.json ~/.local/state/pitpat/install-macos.rolled-back-$(date +%Y%m%d-%H%M%S).json
+```
+
+Then install the new build. Run the bootstrap commands only after a successful
+apply.
+
+```sh
 scripts/build-menubar.sh
 uv run --frozen python scripts/install-macos.py apply --manifest ~/.local/state/pitpat/install-macos.json
+```
+
+```sh
 launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.gberfield.pitpat.safety.plist
 launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.gberfield.pitpat.bridge.plist
 ```

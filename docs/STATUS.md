@@ -5,14 +5,20 @@ changes. Read it first when picking the project up again.
 
 ## Where things stand
 
-PR #65 follow-up (local changes). The installer signs in a temporary directory,
+PR #65 follow-up. The installer signs in a temporary directory,
 checks for destination changes before and after signing, and restores backed-up
 files when the entire version 1 standalone helper is missing. Disposable-home
 tests cover signing failure, late Siri metadata, permission changes, competing
 manifest creation and interrupted legacy recovery. A reinstall of an identical
 Mach-O launcher restored execute permission and both signatures verified.
 Rollback restored the earlier mode. The live Mac still uses the original
-installation. CI on 16db632 predates these fixes.
+installation.
+
+The next local change rejects manifests inside the app and checks the final
+installed files and signatures. If legacy rollback restores a standalone
+helper, installation stops until the earlier installation is resolved.
+Disposable-home tests verified both failure cases and a two-install migration.
+CI on 90e63ac predates these additional checks.
 
 December 16, 2026 (local Mac installation). PitPat.app now contains the
 separately signed PitPat Safety.app under Contents/Helpers. The installer
