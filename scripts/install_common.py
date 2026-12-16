@@ -43,10 +43,11 @@ def packed(value):return base64.b64encode(value).decode() if value is not None e
 def unpacked(value):return base64.b64decode(value,validate=True) if value is not None else None
 
 
-def atomic(path,data,mode):
+def atomic(path,data,mode,*,create_only=False):
     path=checked(path)
     path.parent.mkdir(parents=True,exist_ok=True)
     if data is None:
+        if create_only:raise ValueError('Cannot create an empty backup without data')
         if path.exists():path.unlink()
         return
     fd,tmp=tempfile.mkstemp(prefix='.pitpat-',dir=path.parent)
@@ -54,7 +55,9 @@ def atomic(path,data,mode):
         os.fchmod(fd,mode)
         with os.fdopen(fd,'wb') as stream:
             stream.write(data);stream.flush();os.fsync(stream.fileno())
-        os.replace(tmp,path)
+        # A hard link publishes the complete file only if nobody claimed the name.
+        if create_only:os.link(tmp,path)
+        else:os.replace(tmp,path)
         directory_fd=os.open(path.parent,os.O_DIRECTORY)
         try:os.fsync(directory_fd)
         finally:os.close(directory_fd)

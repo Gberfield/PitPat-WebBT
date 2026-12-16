@@ -53,8 +53,25 @@ on its own.
 
 ## Reinstalling
 
-The installer can roll back the old two-app layout even if the standalone
-safety app was deleted. Keep the old manifest until rollback succeeds.
+Keep the old manifest until rollback succeeds. If the entire standalone
+`PitPat Safety.app` is missing from a version 1 installation, rollback restores
+any earlier files backed up for that app. If there was no earlier copy, the
+app stays absent. Rollback prepares the entire missing app in a temporary
+directory first. If writing a backup fails, retry with the same manifest.
+A partial deletion or edited file can still trigger a drift
+error. Stop on that error and preserve the manifest and remaining files.
+
+The installer signs both bundles in a temporary directory before writing
+the installation or its manifest. If signing fails, the previous installation
+stays in place. If another installation creates the manifest first, the
+installer leaves it intact and stops. Check which installation owns that
+manifest before proceeding.
+
+The installer compares file permissions as well as contents. Reinstalling
+can repair a missing execute bit even when the launcher bytes are unchanged.
+If files or permissions change during signing, inspect the change and run
+a fresh plan before trying again.
+
 For a Siri build, preserve the Xcode-built menu bar app and launcher before
 rebuilding. The standard build below does not include those shortcuts.
 To reuse a preserved build, skip the build step and pass `--menubar-app` and
