@@ -254,6 +254,106 @@ class MacInstallTests(unittest.TestCase):
         self.assertEqual(launcher.read_bytes(),b'previous')
         self.assertFalse((app/'Contents/Info.plist').exists())
 
+    def test_manifest_inside_bundle_is_rejected_before_writing(self):
+        for relative in ('Applications/PitPat.app/Contents/Resources/install.json',
+                         'Applications/pitpat.APP/manifest.json',
+                         'Applications/other/../PitPat.app/manifest.json',
+                         'Applications/PitPat Safety.app/manifest.json',
+                         installer.STATIC[0]):
+            with self.subTest(relative=relative):
+                with self.assertRaisesRegex(ValueError,'Manifest path'):
+                    installer.apply(self.plan(),self.home,self.home/relative,SIGNER)
+                self.assertEqual(snapshot(self.home),self.before)
+
+    def test_volume_alias_cannot_overlap_install_targets(self):
+        alias=Path('/System/Volumes/Data')/self.home.relative_to('/')
+        if not alias.exists() or not alias.samefile(self.home):
+            self.skipTest('requires the macOS Data volume alias')
+        for relative in (installer.STATIC[1], 'Applications/PitPat.app/Contents/manifest.json',
+                         'Library/LaunchAgents'):
+            with self.subTest(relative=relative):
+                with self.assertRaisesRegex(ValueError,'Manifest path'):
+                    installer.apply(self.plan(),self.home,alias/relative,SIGNER)
+                self.assertEqual(snapshot(self.home),self.before)
+        installer.check_manifest_path(self.home,alias/'Library/LaunchAgents/backup.json')
+
+    def apply_with_verification_change(self,change):
+        run=subprocess.run
+        def change_during_verify(args,**kwargs):
+            if '--verify' in args:change()
+            if SIGNER is None:return run(args,**kwargs)
+            return subprocess.CompletedProcess(args,0)
+        with patch.object(installer.subprocess,'run',change_during_verify), \
+                patch.object(installer.shutil,'which',return_value='codesign'):
+            # Injecting SIGNER skips verification on hosts without codesign.
+            installer.apply(self.plan(),self.home,self.manifest)
+
+    def test_standalone_restored_during_verification_blocks_success(self):
+        legacy=self.home/installer.LEGACY_SAFETY_APP
+        with self.assertRaisesRegex(ValueError,'verification failed: Found standalone'):
+            self.apply_with_verification_change(
+                lambda:shutil.copytree(self.home/installer.SAFETY_APP,legacy))
+        self.rollback()
+        self.assertTrue((legacy/'Contents/Info.plist').exists())
+
+    def test_permission_change_during_verification_blocks_success(self):
+        agent=self.home/installer.STATIC[1]
+        with self.assertRaisesRegex(ValueError,'verification failed: File drift'):
+            self.apply_with_verification_change(lambda:agent.chmod(0o600))
+        self.assertEqual(agent.stat().st_mode&0o777,0o600)
+        self.assertTrue(self.manifest.exists())
+
+    def test_late_metadata_fails_verification_and_survives_rollback(self):
+        path=self.home/installer.MENUBAR_APP/installer.METADATA[0]
+        original=installer.atomic
+        def inject_after_manifest(target,*args,**kwargs):
+            original(target,*args,**kwargs)
+            if target==self.manifest:
+                path.parent.mkdir(parents=True)
+                path.write_bytes(b'late metadata')
+        with patch.object(installer,'atomic',inject_after_manifest):
+            with self.assertRaisesRegex(ValueError,'verification failed'):
+                self.apply()
+        self.rollback()
+        self.assertEqual(path.read_bytes(),b'late metadata')
+
+    @unittest.skipUnless(shutil.which('codesign'),'requires macOS codesign')
+    def test_invalid_final_signature_prevents_success(self):
+        run=subprocess.run
+        def fail_verification(args,**kwargs):
+            if '--verify' in args:
+                self.assertIn('--strict',args)
+                self.assertIn('--deep',args)
+                self.assertEqual(args[-1],str(self.home/installer.MENUBAR_APP))
+                raise subprocess.CalledProcessError(1,args,stderr=b'In subcomponent: PitPat Safety.app\n')
+            return run(args,**kwargs)
+        with patch.object(installer.subprocess,'run',fail_verification):
+            with self.assertRaisesRegex(ValueError,'In subcomponent: PitPat Safety.app') as error:
+                self.apply()
+        self.assertIn(str(self.manifest),str(error.exception))
+        self.rollback()
+        self.assertFalse((self.home/'Applications').exists())
+
+    def test_legacy_rollback_restoring_helper_blocks_nested_install(self):
+        app,launcher=self.legacy_install()
+        self.rollback()
+        self.assertEqual(launcher.read_bytes(),b'previous')
+        before=snapshot(self.home)
+        with self.assertRaisesRegex(ValueError,'standalone'):
+            self.plan()
+        self.assertEqual(snapshot(self.home),before)
+
+    def test_legacy_helper_appearing_during_signing_blocks_install(self):
+        legacy=self.home/installer.LEGACY_SAFETY_APP
+        def restore(app):
+            legacy.mkdir(parents=True,exist_ok=True)
+            (legacy/'keep').write_bytes(b'original')
+        with self.assertRaisesRegex(ValueError,'standalone'):
+            installer.apply(self.plan(),self.home,self.manifest,restore)
+        self.assertFalse(self.manifest.exists())
+        self.assertFalse((self.home/installer.MENUBAR_APP).exists())
+        self.assertEqual((legacy/'keep').read_bytes(),b'original')
+
     def test_drift_refuses_without_changing_files(self):
         stray=self.home/'Applications/PitPat.app/Contents/Resources/extra.png';stray.parent.mkdir(parents=True);stray.write_bytes(b'x')
         with self.assertRaises(ValueError):self.plan()

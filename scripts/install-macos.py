@@ -83,8 +83,34 @@ def bundle_files(home,bundle):
     return files
 
 
+def require_no_standalone(home):
+    if os.path.lexists(home/LEGACY_SAFETY_APP):
+        raise ValueError('Found standalone PitPat Safety.app. Preserve it and check the earlier '
+                         'rollback manifest before installing. See docs/macos-operations.md.')
+
+
+def relative_paths_by_identity(path):
+    # macOS firmlinks expose the same directory under different absolute names.
+    # Keep the suffix below each existing ancestor, including missing components.
+    path=path.resolve()
+    for ancestor in (path,*path.parents):
+        try:info=ancestor.stat()
+        except (FileNotFoundError,NotADirectoryError):continue
+        yield (info.st_dev,info.st_ino),Path(str(path.relative_to(ancestor)).casefold())
+
+
+def check_manifest_path(home,manifest):
+    locations=dict(relative_paths_by_identity(manifest))
+    for relative in (MENUBAR_APP,LEGACY_SAFETY_APP,*STATIC):
+        for identity,target in relative_paths_by_identity(home/relative):
+            location=locations.get(identity)
+            if location is not None and (location.is_relative_to(target) or target.is_relative_to(location)):
+                raise ValueError('Manifest path overlaps an installation target: '+str(manifest))
+
+
 def plan(home,repo,menubar=None,launcher=None):
     home,repo=Path(home).absolute(),Path(repo).absolute()
+    require_no_standalone(home)
     menubar=Path(menubar or repo/MENUBAR_BUILD).absolute();launcher=Path(launcher or repo/LAUNCHER_BUILD).absolute()
     for built in (menubar/'Contents/MacOS/PitPatMenuBar',launcher):
         if not built.is_file():raise ValueError('Menu bar app or safety launcher not built; run scripts/build-menubar.sh first: '+str(built))
@@ -161,14 +187,16 @@ def recorded_state(item,side):
     return item[side+'_sha256'],mode if item[side] is not None else None
 
 
-def check_destination(plan,home):
-    # A file that appeared after planning is never ours, even at an allowed path.
-    expected={Path(item['path']) for item in plan['operations'] if item['before'] is not None}
-    for path in bundle_files(home,MENUBAR_APP):
-        if path not in expected:raise ValueError('File drift; no files changed: '+str(path))
+def check_destination(plan,home,side='before'):
+    require_no_standalone(home)
+    app=home/MENUBAR_APP
+    expected={Path(item['path']) for item in plan['operations']
+              if item[side] is not None and app in Path(item['path']).parents}
+    unexpected=set(tree(app))-expected
+    if unexpected:raise ValueError('File drift: '+str(min(unexpected)))
     for item in plan['operations']:
-        if file_state(item['path'])!=recorded_state(item,'before'):
-            raise ValueError('File drift; no files changed: '+item['path'])
+        if file_state(item['path'])!=recorded_state(item,side):
+            raise ValueError('File drift: '+item['path'])
 
 
 def stage_signatures(plan,home,signer):
@@ -199,6 +227,8 @@ def stage_signatures(plan,home,signer):
 
 def apply(plan,home,manifest,signer=None):
     home=Path(home).absolute();manifest=checked(manifest)
+    check_manifest_path(home,manifest)
+    verify_signature=signer is None
     if signer is None:
         if not shutil.which('codesign'):raise ValueError('codesign unavailable; install the Xcode command line tools')
         signer=sign
@@ -220,6 +250,20 @@ def apply(plan,home,manifest,signer=None):
         if current!=recorded_state(item,'before'):raise ValueError('File changed during installation: '+str(path))
         if current!=recorded_state(item,'after'):
             atomic(path,unpacked(item['after']),item['mode'])
+    # Only the installed copy can catch changes made after staging.
+    try:
+        check_destination(plan,home,'after')
+        if verify_signature:
+            subprocess.run(['codesign','--verify','--deep','--strict',str(home/MENUBAR_APP)],
+                           check=True,capture_output=True,timeout=60)
+            # codesign does not inspect the standalone app or LaunchAgents.
+            check_destination(plan,home,'after')
+    except (ValueError,OSError,subprocess.SubprocessError) as exc:
+        detail=getattr(exc,'stderr',None)
+        if isinstance(detail,bytes):detail=detail.decode(errors='replace')
+        diagnostic=f'\n{detail.strip()}' if detail and detail.strip() else ''
+        raise ValueError(f'Installation verification failed: {exc}{diagnostic}\nDo not launch PitPat. '
+                         f'Keep the rollback manifest at {manifest}.') from exc
 
 
 def service_states():
