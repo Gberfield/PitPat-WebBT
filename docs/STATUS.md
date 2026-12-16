@@ -1,11 +1,22 @@
 # Project status
 
-Last updated: November 11, 2026 (EST). Update this file whenever the state below
+Last updated: December 16, 2026 (EST). Update this file whenever the state below
 changes. Read it first when picking the project up again.
 
 ## Where things stand
 
-Nothing is in progress and nothing is blocked. Macs and Linux share one codebase.
+December 16, 2026 (local Mac installation). PitPat.app now contains the
+separately signed PitPat Safety.app under Contents/Helpers. The installer
+retains rollback support for the old two-app layout. PitPat was reinstalled
+using the existing Siri build and its App Intents metadata. Both signatures
+verified. After error 5 in the installer session, the owner registered both
+LaunchAgents from Terminal. Opening PitPat started the nested safety helper
+and bridge. The menu bar connected to the control socket and the bridge
+listened on 127.0.0.1:8766. Bluetooth and motion were not tested.
+The November 11 Stop incident
+below remains open. See [macOS operations](macos-operations.md) for reinstall steps.
+
+Macs and Linux share one codebase.
 On November 4, 2026 the menu bar app began starting both services when it opens
 and stopping them when it quits, so `pitpat controls` is no longer needed. It is
 merged and installed on the owner's MacBook. Opening **PitPat Safety** by hand now

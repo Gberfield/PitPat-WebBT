@@ -26,10 +26,14 @@ from install_common import atomic,checked,digest,packed,preflight,read,trusted_s
 
 LABELS=('com.gberfield.pitpat.safety','com.gberfield.pitpat.bridge')
 STATIC=tuple(f'Library/LaunchAgents/{label}.plist' for label in LABELS)+('.local/bin/pitpat',)
-SAFETY_APP='Applications/PitPat Safety.app'
+LEGACY_SAFETY_APP='Applications/PitPat Safety.app'
 MENUBAR_APP='Applications/PitPat.app'
+SAFETY_APP=MENUBAR_APP+'/Contents/Helpers/PitPat Safety.app'
+METADATA=('Contents/Resources/Metadata.appintents/extract.actionsdata',
+          'Contents/Resources/Metadata.appintents/version.json')
+# Sign the nested helper before sealing the enclosing app.
 BUNDLES={SAFETY_APP:('Contents/Info.plist','Contents/MacOS/pitpat-safety','Contents/Resources/pitpat-safety'),
-         MENUBAR_APP:('Contents/Info.plist','Contents/MacOS/PitPatMenuBar')}
+         MENUBAR_APP:('Contents/Info.plist','Contents/MacOS/PitPatMenuBar',*METADATA)}
 SIGNATURE='Contents/_CodeSignature'
 MENUBAR_BUILD='integration/macos/PitPatMenuBar/.build/PitPat.app'
 LAUNCHER_BUILD='integration/macos/PitPatMenuBar/.build/PitPatSafety'
@@ -37,11 +41,12 @@ LOGS='Library/Logs/PitPat'
 PLACEHOLDER=re.compile(rb'@[A-Z_]+@')
 
 
-def managed(home,path):
+def managed(home,path,legacy=False):
     # Signing writes its own files into _CodeSignature; nothing else in a bundle is ours.
     path=Path(path)
     if path in {home/p for p in STATIC}:return True
     for bundle,files in BUNDLES.items():
+        if legacy and bundle==SAFETY_APP:bundle=LEGACY_SAFETY_APP
         if path in {home/bundle/f for f in files}:return True
         if path.parent==home/bundle/SIGNATURE and re.fullmatch(r'[A-Za-z0-9-]+',path.name):return True
     return False
@@ -102,6 +107,9 @@ def plan(home,repo,menubar=None,launcher=None):
              home/SAFETY_APP/'Contents/Resources/pitpat-safety':(shell(safety/'Resources/pitpat-safety'),0o755),
              home/MENUBAR_APP/'Contents/Info.plist':((menubar/'Contents/Info.plist').read_bytes(),0o644),
              home/MENUBAR_APP/'Contents/MacOS/PitPatMenuBar':((menubar/'Contents/MacOS/PitPatMenuBar').read_bytes(),0o755)}
+    for relative in METADATA:
+        if (menubar/relative).is_file():
+            outputs[home/MENUBAR_APP/relative]=((menubar/relative).read_bytes(),0o644)
     binaries={home/MENUBAR_APP/'Contents/MacOS/PitPatMenuBar',home/SAFETY_APP/'Contents/MacOS/pitpat-safety'}
     for path,(data,_) in outputs.items():
         if path not in binaries and PLACEHOLDER.search(data):raise ValueError('Unfilled placeholder in '+str(path))
@@ -116,19 +124,19 @@ def plan(home,repo,menubar=None,launcher=None):
                                after=packed(post),after_sha256=digest(post),mode=mode))
         for parent in reversed(path.parents):
             if home in parent.parents and not os.path.lexists(parent) and str(parent) not in directories:directories.append(str(parent))
-    return dict(version=1,platform='macos',home=str(home),repo=str(repo),logs=str(logs),
+    return dict(version=2,platform='macos',home=str(home),repo=str(repo),logs=str(logs),
                 id=datetime.now(ZoneInfo('America/New_York')).strftime('%Y%m%dT%H%M%S%z')+'-'+secrets.token_hex(4),
                 operations=operations,directories=directories)
 
 
 def validate(plan,home):
     home=Path(home).absolute()
-    if plan.get('version')!=1 or plan.get('platform')!='macos' or plan.get('home')!=str(home) or plan.get('logs')!=str(home/LOGS):raise ValueError('Install manifest home/version mismatch')
+    if plan.get('version') not in (1,2) or plan.get('platform')!='macos' or plan.get('home')!=str(home) or plan.get('logs')!=str(home/LOGS):raise ValueError('Install manifest home/version mismatch')
     if not re.fullmatch(r'\d{8}T\d{6}[+-]\d{4}-[0-9a-f]{8}',plan.get('id','')):raise ValueError('Invalid manifest identity')
     paths=[item['path'] for item in plan['operations']]
     if len(paths)!=len(set(paths)) or not {str(home/p) for p in STATIC}<=set(paths):raise ValueError('Install manifest contains unexpected targets')
     for item in plan['operations']:
-        if os.path.normpath(item['path'])!=item['path'] or not managed(home,item['path']):raise ValueError('Install manifest contains unexpected targets')
+        if os.path.normpath(item['path'])!=item['path'] or not managed(home,item['path'],legacy=plan['version']==1):raise ValueError('Install manifest contains unexpected targets')
         checked(item['path'])
         for key in ('before','after'):
             if digest(unpacked(item[key]))!=item[key+'_sha256']:raise ValueError('Corrupt install payload')
@@ -139,7 +147,7 @@ def validate(plan,home):
             raise ValueError('Install manifest contains unexpected directories')
 
 
-def sign(app):subprocess.run(['codesign','--force','--deep','--sign','-',str(app)],check=True,capture_output=True,timeout=60)
+def sign(app):subprocess.run(['codesign','--force','--sign','-',str(app)],check=True,capture_output=True,timeout=60)
 
 
 def apply(plan,home,manifest,signer=None):

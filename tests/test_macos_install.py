@@ -53,23 +53,24 @@ class MacInstallTests(unittest.TestCase):
         self.assertEqual(bridge['ProgramArguments'][0],str(REPO/'.venv/bin/python'))
         self.assertEqual(bridge['StandardOutPath'],str(self.home/'Library/Logs/PitPat/bridge.log'))
         safety=plistlib.loads(installer.unpacked(plan['operations'][0]['after']))
-        self.assertEqual(safety['ProgramArguments'],[str(self.home/'Applications/PitPat Safety.app/Contents/MacOS/pitpat-safety')])
+        self.assertEqual(safety['ProgramArguments'],[str(self.home/'Applications/PitPat.app/Contents/Helpers/PitPat Safety.app/Contents/MacOS/pitpat-safety')])
         script=next(item for item in plan['operations'] if item['path'].endswith('Resources/pitpat-safety'))
         self.assertIn('-m bridge.safety_main',installer.unpacked(script['after']).decode())
         self.assertIn('Next steps (not run):',installer.next_steps(self.home))
 
     def test_apply_creates_targets_with_modes_and_rollback_restores_exactly(self):
         self.apply()
+        self.assertEqual(list((self.home/'Applications').iterdir()),[self.home/'Applications/PitPat.app'])
         modes={'Library/LaunchAgents/com.gberfield.pitpat.safety.plist':0o644,'Library/LaunchAgents/com.gberfield.pitpat.bridge.plist':0o644,
-               '.local/bin/pitpat':0o755,'Applications/PitPat Safety.app/Contents/Info.plist':0o644,
-               'Applications/PitPat Safety.app/Contents/MacOS/pitpat-safety':0o755,'Applications/PitPat Safety.app/Contents/Resources/pitpat-safety':0o755,
+               '.local/bin/pitpat':0o755,'Applications/PitPat.app/Contents/Helpers/PitPat Safety.app/Contents/Info.plist':0o644,
+               'Applications/PitPat.app/Contents/Helpers/PitPat Safety.app/Contents/MacOS/pitpat-safety':0o755,'Applications/PitPat.app/Contents/Helpers/PitPat Safety.app/Contents/Resources/pitpat-safety':0o755,
                'Applications/PitPat.app/Contents/Info.plist':0o644,'Applications/PitPat.app/Contents/MacOS/PitPatMenuBar':0o755}
         for path,mode in modes.items():self.assertEqual((self.home/path).stat().st_mode&0o777,mode,path)
         self.assertEqual((self.home/'Library/Logs/PitPat').stat().st_mode&0o777,0o700)
         self.assertEqual(self.manifest.stat().st_mode&0o777,0o600)
         self.assertIn('cd '+str(REPO)+' ',(self.home/'.local/bin/pitpat').read_text().replace("'",''))
         if SIGNER is None:
-            for app in ('PitPat Safety.app','PitPat.app'):
+            for app in ('PitPat.app/Contents/Helpers/PitPat Safety.app','PitPat.app'):
                 check=subprocess.run(['codesign','--verify','--deep','--strict',str(self.home/'Applications'/app)],capture_output=True,text=True)
                 self.assertEqual(check.returncode,0,check.stderr)
             self.assertTrue((self.home/'Applications/PitPat.app/Contents/_CodeSignature/CodeResources').exists())
@@ -90,6 +91,19 @@ class MacInstallTests(unittest.TestCase):
         self.assertEqual((self.home/'.local/bin/pitpat').read_bytes(),older)
         restored=snapshot(self.home);first['.local/bin/pitpat']=(older,0o755)
         self.assertEqual(restored,first)
+
+    def test_siri_metadata_and_legacy_rollback(self):
+        metadata=Path('Contents/Resources/Metadata.appintents/extract.actionsdata')
+        (self.menubar/metadata).parent.mkdir(parents=True)
+        (self.menubar/metadata).write_bytes(b'intents')
+        plan=self.apply()
+        self.assertEqual((self.home/'Applications/PitPat.app'/metadata).read_bytes(),b'intents')
+        self.rollback()
+        legacy=json.loads(json.dumps(plan).replace('PitPat.app/Contents/Helpers/PitPat Safety.app','PitPat Safety.app'))
+        legacy['version']=1
+        legacy['directories']=[d for d in legacy['directories'] if not d.endswith('/Contents/Helpers')]
+        installer.rollback(legacy,self.home,services=dict)
+        self.assertEqual(snapshot(self.home),dict(self.before,**{'Library/Logs/PitPat':None}))
 
     def test_drift_refuses_without_changing_files(self):
         stray=self.home/'Applications/PitPat.app/Contents/Resources/extra.png';stray.parent.mkdir(parents=True);stray.write_bytes(b'x')

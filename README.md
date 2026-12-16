@@ -147,8 +147,9 @@ uv run --frozen python scripts/install-macos.py apply --manifest ~/.local/state/
 ```
 
 `plan` writes nothing. `apply` installs two launchd agents in
-`~/Library/LaunchAgents`, `PitPat Safety.app` and `PitPat.app` in
-`~/Applications`, and `~/.local/bin/pitpat`. It ad-hoc signs both apps and records
+`~/Library/LaunchAgents`, one `~/Applications/PitPat.app`, and
+`~/.local/bin/pitpat`. It signs the nested PitPat Safety helper first, then
+ad-hoc signs the enclosing app and records
 exact per-file backups in the manifest. It refuses drift and never uses sudo,
 `/Library` or login items. It prints, but does not run, the next steps:
 

@@ -17,7 +17,7 @@ LAUNCHER=Path(__file__).resolve().parents[1]/'integration/macos/PitPatMenuBar/.b
 class SafetyLauncherTests(unittest.TestCase):
     def setUp(self):
         self.temp=tempfile.TemporaryDirectory();self.root=Path(self.temp.name).resolve()
-        contents=self.root/'PitPat Safety.app/Contents'
+        contents=self.root/'PitPat.app/Contents/Helpers/PitPat Safety.app/Contents'
         for name in ('MacOS','Resources'):(contents/name).mkdir(parents=True)
         shutil.copy(Path(__file__).resolve().parents[1]/'integration/macos/PitPat Safety.app/Contents/Info.plist',contents/'Info.plist')
         self.launcher=contents/'MacOS/pitpat-safety';shutil.copy(LAUNCHER,self.launcher)
