@@ -11,28 +11,30 @@ Exception (October 30, 2026): on macOS this project has no wiki. The repository 
 
 - `wiki/` is a local shortcut to this project's canonical Obsidian vault wiki. Human and Codex edits share the same files. Use the guarded wiki_storage.py writer with the reviewed page SHA256 before replacing shared content; preserve and reconcile concurrent edits. See /home/gabe/.local/share/qmd-codex/WIKI-STORAGE.md.
 
-## Claude and Codex Roles
+## macOS checkout
 
-- The human brings the plan; Claude turns it into PLAN.md rows and briefs, delegates, verifies and owns PLAN.md
-- New tasks start as proposed and are delegated only after the human approves them in chat
-- Once a task is approved, Claude delegates it without waiting to be asked again, one task at a time in table order
-- Codex executes one task brief at a time and never edits PLAN.md or docs/handoffs
-- Every delegated task has a brief in docs/handoffs before it is sent
-- Claude delegates by running ~/.claude/skills/codex-handoff/task.sh with a prompt file that points Codex at the brief file
-- Codex runs on gpt-6.1-sol, passed as --model gpt-6.1-sol, unless the human names another model for a task, which goes in its Model column
-- Claude fits a reasoning effort to every task when drafting it, records it in the Effort column and passes it as --effort on every handoff, never leaving it to the config default
-- Effort fit: low for docs, renames, config tweaks and trivial scripts; medium for ordinary features and fixes; high for tricky logic, multi-file changes or hard bugs; xhigh for high-stakes or gnarly work where correctness beats speed and cost
-- The human can change a task's effort when approving it; the plugin accepts low through xhigh, so max and ultra need Codex run directly
-- Claude runs each Codex task as a background command, so it hears back when Codex finishes without the human polling
-- /codex:status and /codex:result only run when the human types them, so Claude asks for them when needed
-- Claude runs Codex reviews itself through the codex-review skill, because /codex:review and /codex:adversarial-review are user-only commands; the human can still type them
-- Use the script's resume mode to fix up the same task and fresh for a new one
-- The stop-time review gate stays off unless the human turns it on
-- After each task Claude reads the full diff and runs the acceptance check itself, never trusting the report alone
-- A failed check gets at most two resume rounds, then the task is marked blocked and the human is asked
-- Once a task is done, merged or dropped by the human, Claude archives its Codex threads with task.sh archive <worktree> before removing the worktree, never between resume rounds
+- Do not enroll this project in a wiki on macOS. Keep documentation in the repository and update `docs/STATUS.md` with current state and optional work.
+- macOS support is merged into `main` (via `mac-compat` → `codex/dedicated-safety`
+  → `main`, October 2026). Branch new work from `main`. Plans are in `docs/mac/`;
+  results are in `docs/macos-acceptance.md`; upkeep is in `docs/macos-operations.md`.
+- Safety boundary: never arm, run or simulate physical treadmill tests without
+  the user's explicit go-ahead in chat. Use `--simulate` for all automated work.
+- Checks:
+  - `node --test --test-isolation=none`
+  - `uv sync --locked && uv run --frozen python -m unittest discover -s tests -p 'test_*.py'`
+- No automatic commits or pushes; authentication stays with the user.
+
+## Task approvals and review
+
+- Gabriel provides the plan. New tasks start as proposed and require his approval in chat before delegation. Work through approved tasks in table order.
+- Codex handles one brief at a time and never edits `PLAN.md` or `docs/handoffs/`. Each delegated task needs a self-contained brief in `docs/handoffs/` before it is sent.
+- For delegated Codex tasks, use `gpt-6.1-sol` unless Gabriel specifies another model in the Model column. Record the Effort in the task row and pass it explicitly. Gabriel can override it at approval.
+- Use low effort for docs, renames, configuration tweaks and trivial scripts, medium for ordinary features and fixes, high for tricky logic, multi-file changes or hard bugs, and xhigh for high-stakes work. Resume the same task for fixes and start fresh for a new task.
+- Leave the stop-time review gate off unless Gabriel enables it.
+- Delegate one task at a time. Archive a task's Codex threads only once the task is done, merged or dropped by Gabriel, before removing its worktree and never between fix rounds.
 - Parallel tasks each run in their own git worktree under .worktrees and never share files
-- Before merge Claude runs the codex-review skill's review without being asked, and its adversarial-review for auth, data, payments, migrations or deletes, returns Codex's output verbatim, then checks each finding against the code
-- Codex never commits; Claude stages the work, shows the human the diff and commit message, and commits only after the human approves in chat
-- Never let either agent push, force-push, merge to main or delete branches without human approval
-- Keep briefs self-contained, because Codex does not see this Claude conversation
+- After each task, independently read the full diff and rerun the acceptance checks. A task report alone is insufficient.
+- Allow at most two rounds of fixes per task for failed checks. Preserve earlier failures. If checks still fail, mark the task blocked and ask Gabriel.
+- Before merge, require independent, read-only review of the task branch against its base. Also require independent adversarial review for authentication, data, payments, migrations or deletes.
+- Show Gabriel the review output verbatim, check each finding against the code and report which findings hold up.
+- Codex never commits. Before any commit, show Gabriel the staged diff and proposed commit message and wait for his approval in chat. Pushes, force-pushes, merges to `main` and branch deletion require his approval.
