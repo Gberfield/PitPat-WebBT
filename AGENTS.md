@@ -1,4 +1,8 @@
 
+## Project status
+
+- PitPat is open source only and non-commercial, and will never be a sellable project (owner decision, November 30, 2026). Do not propose selling it, pricing it or turning it into a paid product, and leave it out of revenue plans. This records the owner's intent; the LICENSE is unchanged.
+
 ## Local project LLM wiki
 
 Exception (October 30, 2026): on macOS this project has no wiki. The repository is the complete record; start from `docs/README.md`. The rules below apply only where the Linux wiki exists.
